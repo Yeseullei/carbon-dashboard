@@ -243,7 +243,8 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
       <h2>시나리오 가정</h2>
       <div class="seg" id="fc-preset"><button data-v="loose">완화</button><button data-v="base" aria-pressed="true">기준</button><button data-v="tight">타이트</button></div>
       <div class="sl"><div class="row"><label for="fc-g">배출량 연 증감률</label><b id="fc-g-o"></b></div><input type="range" id="fc-g" min="-6" max="2" step="0.1" value="-1.5"><p class="note" id="fc-g-n"></p></div>
-      <div class="sl"><div class="row"><label for="fc-res">총량 내 예비분 공급 비율</label><b id="fc-res-o"></b></div><input type="range" id="fc-res" min="0" max="100" step="5" value="50"><p class="note">배출허용총량 − 사전할당량 중 시장에 풀리는 비율</p></div>
+      <div class="sl"><div class="row"><label for="fc-res">예비분 상시 공급 비율</label><b id="fc-res-o"></b></div><input type="range" id="fc-res" min="0" max="100" step="5" value="0"><p class="note">배출허용총량 − 사전할당량 중 가격과 무관하게 매년 풀리는 비율(K-MSR 이전 방식). 기본 0: 사전할당 중 유상분은 정상 경매로 이미 공급되는 것으로 보고, 예비분은 가격이 1단계에 닿을 때만 방출</p></div>
+      <div class="sl"><div class="row"><label for="fc-pool">3기 정부 보유 잔여분의 방출 편입</label><b id="fc-pool-o"></b></div><input type="range" id="fc-pool" min="0" max="100" step="10" value="0"><p class="note" id="fc-pool-n"></p></div>
       <div class="sl"><div class="row"><label for="fc-kcu">상쇄배출권(KCU) 전환</label><b id="fc-kcu-o"></b></div><input type="range" id="fc-kcu" min="0" max="10" step="0.5" value="2"><p class="note">연간, 백만 톤. 3차 평균 3.8</p></div>
       <div class="sl"><div class="row"><label>K-MSR 가격 사다리 (2027~)</label><b id="fc-kp-o"></b></div>
         <div class="seg" id="fc-kp"><button data-v="low">낮은 안</button><button data-v="mid" aria-pressed="true">중간</button><button data-v="high">높은 안</button></div>
@@ -698,8 +699,8 @@ $('#pw-co').addEventListener('change', () => V.power());
 // 배출 감소율은 실적과 계획에서 계산한다: 기준 = 3기 2021→2025 연평균, 타이트 = 최근 2023→2025 연평균(감소 둔화), 완화 = 4기 사전할당 2026→2030 연평균 감소율(배출이 총량 경로를 따라 줄어듦)
 const GRATE = (() => { const e = y => -sdv('인증배출량', y), r1 = v => Math.round(v * 1000) / 10;
   return {base: r1(Math.pow(e(2025) / e(2021), 1 / 4) - 1), tight: r1(Math.pow(e(2025) / e(2023), 1 / 2) - 1), loose: r1(Math.pow(preOf('전체', 2030) / preOf('전체', 2026), 1 / 4) - 1)}; })();
-const PRESET = {loose: {g: GRATE.loose, res: 100, kcu: 4}, base: {g: GRATE.base, res: 50, kcu: 2}, tight: {g: GRATE.tight, res: 25, kcu: 1}};
-$('#fc-g').value = PRESET.base.g;
+const PRESET = {loose: {g: GRATE.loose, res: 0, kcu: 4}, base: {g: GRATE.base, res: 0, kcu: 2}, tight: {g: GRATE.tight, res: 0, kcu: 1}};
+$('#fc-g').value = PRESET.base.g; $('#fc-res').value = 0;
 function f26Total() { const F = D.f26; if (!F) return null; const a = (V.f26 && V.f26.adj) || {}; return sum(F.inds.map(o => (o.est == null ? o.e[2025] : o.est * (1 + (a[o.name] || 0) / 100)))) / 1e6; }
 function project(p) {            // p: {g(%/yr), res(0..1), kcu(Mt), cf(이월 인정 0..1), e26(2026 배출, 백만 톤, 없으면 증감률로)}
   let bank = -sdv('이월', 2025) * (p.cf == null ? 1 : p.cf), em = -sdv('인증배출량', 2025); const rows = [];
@@ -707,7 +708,7 @@ function project(p) {            // p: {g(%/yr), res(0..1), kcu(Mt), cf(이월 �
     em = y === 2026 && p.e26 ? p.e26 : em * (1 + p.g / 100);
     const pre = preOf('전체', y), res = (capOf('전체', y) - pre) * p.res;
     const supply = bank + pre + res + p.kcu, surplus = supply - em;
-    rows.push({y, carry: bank, pre, res, kcu: p.kcu, supply, em, surplus, r: surplus / em});
+    rows.push({y, carry: bank, pre, res, kcu: p.kcu, supply, em, surplus, r: surplus / em, rel: 0});
     bank = surplus;
   }
   return rows;
@@ -716,6 +717,24 @@ function project(p) {            // p: {g(%/yr), res(0..1), kcu(Mt), cf(이월 �
 const KMSR = {low: {fl: 18000, s1: 40000, s2: 60000, i: 7}, mid: {fl: 19000, s1: 44000, s2: 66000, i: 6}, high: {fl: 20000, s1: 48000, s2: 72000, i: 5}};
 const GOV2030 = 61400;     // 제1차 국가 탄소중립 녹색성장 기본계획의 2030년 배출권 가격 전망치(원/톤)
 const GOVHOLD = {res: 90.2, auc: 46.7};   // 정부 보유 잔여(3기, 백만 톤): 기타용도 예비분, 경매 잔여량
+// 가격 조건부 예비분 방출(K-MSR): 사전할당 중 유상분은 정상 경매로 이미 공급되는 것으로 두고, 그 위에 4기 시장안정화예비분(+ 선택 시 3기 정부 보유 잔여)을
+// 2027년부터 두 관계식 평균 가격이 1단계 공급가격을 넘을 때 가격을 1단계로 누르는 데 필요한 만큼 방출한다. 방출분은 공급에 더해져 다음 해로 이월된다
+function withRelease(rows0, bands, fits, oldFrac) {
+  const avg = r => sum(fits.map(f => Math.exp(f.a + f.b * r))) / fits.length;
+  const pool0 = P4.resMsr / 1e6 + (GOVHOLD.res + GOVHOLD.auc) * oldFrac;
+  let left = pool0, bank = rows0[0].carry; const rows = [];
+  rows0.forEach((x, i) => {
+    let rel = 0, surplus = bank + x.pre + x.res + x.kcu - x.em;
+    if (bands[i] && left > 0 && avg(surplus / x.em) > bands[i].s1) {
+      let lo = -1, hi = 1; for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; avg(m) > bands[i].s1 ? lo = m : hi = m; }
+      rel = Math.min(Math.max(hi * x.em - surplus, 0), left); left -= rel; surplus += rel;
+    }
+    rows.push(Object.assign({}, x, {carry: bank, rel, supply: x.pre + x.res + x.kcu + bank + rel, surplus, r: surplus / x.em}));
+    bank = surplus;
+  });
+  rows.pool0 = pool0; rows.poolLeft = left; rows.relTot = pool0 - left;
+  return rows;
+}
 function kband(rows, kp, rate) {   // 2027년부터 사다리 적용. 2026년은 제도 시행 전이라 null
   const k = KMSR[kp], f = (v, y) => v * Math.pow(1 + rate / 100, y - 2027);
   return rows.map(x => x.y < 2027 ? null : {fl: f(k.fl, x.y), s1: f(k.s1, x.y), s2: f(k.s2, x.y)});
@@ -735,6 +754,8 @@ V.forecast = function () {
   const e26t = $('#fc-e26').checked ? f26Total() : null;
   const kp = fcKp(), rate = +$('#fc-i').value, k0 = KMSR[kp];
   const p = {g: +$('#fc-g').value, res: +$('#fc-res').value / 100, kcu: +$('#fc-kcu').value, cf: +$('#fc-cf').value / 100, e26: e26t};
+  $('#fc-pool-o').textContent = $('#fc-pool').value + '%';
+  $('#fc-pool-n').textContent = `방출 풀은 4기 시장안정화예비분 ${f1(P4.resMsr / 1e6)}백만 톤에 이 비율만큼의 3기 정부 보유 잔여 ${f0(GOVHOLD.res + GOVHOLD.auc)}백만(예비분 ${GOVHOLD.res} + 경매 잔여 ${GOVHOLD.auc})을 더한 양. 3기 잔여의 4기 이월은 미확정이라 기본 0`;
   $('#fc-i-o').textContent = '연 ' + rate.toFixed(1) + '%';
   $('#fc-cf-o').textContent = (p.cf * 100).toFixed(0) + '%';
   $('#fc-e26-o').textContent = e26t ? f1(e26t) + '백만 톤' : '';
@@ -747,7 +768,7 @@ V.forecast = function () {
   $('#fc-g-n').textContent = `근거: 3기 2021→2025 연 ${GRATE.base.toFixed(1)}%(기준), 최근 2023→2025 연 ${GRATE.tight.toFixed(1)}%(타이트), 4기 사전할당 2026→2030 연 ${GRATE.loose.toFixed(1)}%(완화). 2027년부터 적용`;
   const key = fcFit(), fit = D.fit[key], alt = D.fit[key === 'p23' ? 'all' : 'p23'];
   $('#fc-fit-n').textContent = `ln(가격) = ${fit.a.toFixed(2)} ${fit.b.toFixed(2)} × 여유율 · R² ${fit.r2} · 표본 ${fit.n}개`;
-  const rows = project(p), p0 = last(PX.p), bands = kband(rows, kp, rate), A = pricePath(rows, fit, p0, bands), B = pricePath(rows, alt, p0, bands);
+  const rows0 = project(p), p0 = last(PX.p), bands = kband(rows0, kp, rate), rows = withRelease(rows0, bands, [fit, alt], +$('#fc-pool').value / 100), A = pricePath(rows, fit, p0, bands), B = pricePath(rows, alt, p0, bands);
   const pMax = Math.max(...PX.p), dMax = PX.d[PX.p.indexOf(pMax)];
   const C = {px: A.px.map((v, i) => (v + B.px[i]) / 2), hit: A.hit.map((v, i) => v || B.hit[i]), s1: A.s1.map((v, i) => v || B.s1[i]), raw: A.raw.map((v, i) => (v + B.raw[i]) / 2)};
   const lo = rows.map((_, i) => Math.min(A.px[i], B.px[i])), hi = rows.map((_, i) => Math.max(A.px[i], B.px[i]));
@@ -759,7 +780,7 @@ V.forecast = function () {
     tile('2030 시나리오 가격', `${f0(r100(last(C.px)))}<small>원</small>`, (last(C.hit) ? `<span class="pill warn">${last(C.raw) > last(A.cap) ? '2단계 상한' : '하단'} 적용</span> ` : last(C.s1) ? '<span class="pill warn">1단계 구간</span> ' : '') + (last(C.px) > pMax ? '<span class="pill warn">과거 최고가 초과</span> ' : '') + `두 표본 평균 · 범위 ${f0(r100(last(lo)))} ~ ${f0(r100(last(hi)))}원 · 현재가 대비 ${pct(last(C.px)/p0 - 1, 0)}`) +
     tile('정부 기준점(2030) 대비', `${pct(last(C.px) / GOV2030 - 1, 0)}`, `기본계획의 2030년 전망 ${f0(GOV2030)}원 · 2030년 사다리 ${f0(r100(last(A.floor)))} / ${f0(r100(last(A.cap1)))} / ${f0(r100(last(A.cap)))}원`) +
     tile('2030 말 여유분', `${f1(e.surplus)}<small>백만 KAU</small>`, (e.surplus < 0 ? '<span class="pill short">부족</span>' : '<span class="pill long">잉여</span>') + ` 여유율 ${(e.r*100).toFixed(1)}%` + (firstShort ? ` · ${firstShort.y}년부터 부족` : '')) +
-    tile('예비분 필요량', minSur < 0 ? `${f0(-minSur)}<small>백만 KAU</small>` : '없음', minSur < 0 ? `최대 누적 부족. 정부 보유 잔여 ${f0(govTot)}(예비분 ${GOVHOLD.res} + 경매 ${GOVHOLD.auc})로 ${-minSur <= govTot ? '메울 수 있는 규모' : '메우기 어려운 규모'}` : `정부 보유 잔여 ${f0(govTot)}백만 톤은 쓰지 않아도 됨`) +
+    tile('예비분 방출 (가격 조건부)', rows.relTot > 0 ? `${f0(rows.relTot)}<small>백만 톤</small>` : '없음', rows.relTot > 0 ? `풀 ${f0(rows.pool0)}백만 중 ${(rows.relTot / rows.pool0 * 100).toFixed(0)}% 사용 · ${rows.filter(x => x.rel > 0).map(x => x.y).join(', ')}년 방출` + (rows.poolLeft < 1 ? ' · <span class="pill short">풀 소진</span>' : '') : `풀 ${f0(rows.pool0)}백만 · 가격이 1단계 공급가격에 닿지 않아 방출 없음`) +
     tile('수급이 맞는 배출 경로', `${gl > 0 ? '+' : ''}${gl.toFixed(1)}<small>% / 년</small>`, `배출량이 이보다 빨리 줄어야 2030년까지 여유분이 남음 (가정 ${p.g > 0 ? '+' : ''}${p.g.toFixed(1)}%)`) +
     tile('현재가에 내재된 여유율', `${(A.rStar*100).toFixed(1)}<small>%</small>`, `시나리오 2030 여유율 ${(e.r*100).toFixed(1)}%보다 ${A.rStar < e.r ? '낮음: 시장이 더 타이트하게 봄' : '높음: 시장이 덜 타이트하게 봄'}`);
 
@@ -807,15 +828,15 @@ V.forecast = function () {
     ]});
 
   table('t-fc', ['', ...fy], [
-    ['전년도 이월(+) / 부족(−)', ...rows.map(x => f1(x.carry))], ['사전할당량', ...rows.map(x => f1(x.pre))], ['예비분 공급', ...rows.map(x => f1(x.res))], ['KCU 전환', ...rows.map(x => f1(x.kcu))],
-    ['공급 합계', ...rows.map(x => f1(x.supply))], ['배출량', ...rows.map(x => f1(x.em))],
+    ['전년도 이월(+) / 부족(−)', ...rows.map(x => f1(x.carry))], ['사전할당량', ...rows.map(x => f1(x.pre))], ['예비분 상시 공급', ...rows.map(x => f1(x.res))], ['KCU 전환', ...rows.map(x => f1(x.kcu))], ['예비분 방출 (가격 조건부)', ...rows.map(x => x.rel > 0 ? f1(x.rel) : '–')],
+    ['공급 합계 (방출 포함)', ...rows.map(x => f1(x.supply))], ['배출량', ...rows.map(x => f1(x.em))],
     `<tr class="sum"><td>여유분</td>${rows.map(x => `<td>${f1(x.surplus)}</td>`).join('')}</tr>`,
     ['여유율', ...rows.map(x => (x.r*100).toFixed(1) + '%' + (x.r < rMin ? ' †' : ''))],
     ['당해 수급만 반영한 가격 (원)', ...A.myopic.map((v, i) => f0(r100(v)) + (A.myHit[i] ? ' ‡' : ''))],
-    `<tr class="sum"><td>시나리오 가격 (두 표본 평균, 원)</td>${C.px.map((v, i) => `<td>${f0(r100(v))}${C.hit[i] ? ' ‡' : C.s1[i] ? ' ¶' : ''}${v > pMax ? ' §' : ''}</td>`).join('')}</tr>`,
+    `<tr class="sum"><td>시나리오 가격 (두 표본 평균, 원)</td>${C.px.map((v, i) => `<td>${f0(r100(v))}${C.hit[i] ? ' ‡' : rows[i].rel > 0 ? ' ¶' : ''}${v > pMax ? ' §' : ''}</td>`).join('')}</tr>`,
     ['범위 (원)', ...rows.map((_, i) => `${f0(r100(lo[i]))} ~ ${f0(r100(hi[i]))}`)],
     ['K-MSR 2단계 공급가격 (원)', ...A.cap.map(v => v ? f0(r100(v)) : '–')], ['K-MSR 1단계 공급가격 (원)', ...A.cap1.map(v => v ? f0(r100(v)) : '–')], ['K-MSR 하단 (원)', ...A.floor.map(v => v ? f0(r100(v)) : '–')]]);
-  $('#fc-note').innerHTML = `† 과거 관측 범위(여유율 최저 ${(rMin*100).toFixed(1)}%) 밖이라 관계식을 외삽한 값. ‡ 관계식 값이 K-MSR 2단계 공급가격을 넘거나 하단 아래라 그 선으로 대체한 값. ¶ 1단계 공급가격을 넘어 정부가 예비분을 풀 것으로 예상되는 구간(가격은 관계식 값 그대로이며, 실제로는 이보다 눌릴 수 있음). § 과거 최고 종가 ${f0(pMax)}원(${dMax})을 넘는 값입니다. K-MSR은 정부 논의용 초안(검토 범위)이라 확정 전까지 바뀝니다` + (capHit >= 0 ? `. 이 가정에서는 ${rows[capHit].y}년부터 ${A.raw[capHit] > A.cap[capHit] ? '2단계 공급가격에 닿습니다. 예비분을 모두 풀어도 부족한 배출 경로라는 뜻입니다' : '하단에 닿습니다. 경매 보류가격이 가격을 떠받치는 구간입니다'}.` : '.');
+  $('#fc-note').innerHTML = `† 과거 관측 범위(여유율 최저 ${(rMin*100).toFixed(1)}%) 밖이라 관계식을 외삽한 값. ‡ 관계식 값이 K-MSR 2단계 공급가격을 넘거나 하단 아래라 그 선으로 대체한 값. ¶ 그해 가격이 1단계 공급가격을 넘을 상황이라 예비분이 방출된 연도(방출 후 수급으로 가격을 계산). § 과거 최고 종가 ${f0(pMax)}원(${dMax})을 넘는 값입니다. K-MSR은 정부 논의용 초안(검토 범위)이라 확정 전까지 바뀝니다` + (capHit >= 0 ? `. 이 가정에서는 ${rows[capHit].y}년부터 ${A.raw[capHit] > A.cap[capHit] ? '2단계 공급가격에 닿습니다. 예비분을 모두 풀어도 부족한 배출 경로라는 뜻입니다' : '하단에 닿습니다. 경매 보류가격이 가격을 떠받치는 구간입니다'}.` : '.');
 
   // 산정 방법
   const P23 = D.fit.p23, ALL = D.fit.all, eq = f => `ln(가격) = ${f.a.toFixed(3)} − ${Math.abs(f.b).toFixed(3)} × 여유율`;
@@ -837,9 +858,10 @@ V.forecast = function () {
   <div class="tblwrap"><table><thead><tr><th>이행연도</th><th>여유분</th><th>배출량</th><th>여유율</th><th>평균가격</th><th>ln(가격)</th><th>2018–24 표본</th><th>적합값(18–24)</th><th>오차</th><th>적합값(전체)</th><th>오차</th></tr></thead><tbody>${regRows}</tbody></table></div>
   <p class="note">여유분·배출량은 백만 KAU, 가격은 원/톤. 오차 = 실제 ÷ 적합값 − 1.</p>
   <h3>② 4차 계획기간 여유분</h3>
-  <div class="fx">여유분(t) = 전년도 이월(t−1의 여유분) + 사전할당량(t) + 예비분 공급(t) + KCU 전환 − 배출량(t)
+  <div class="fx">여유분(t) = 전년도 이월(t−1의 여유분) + 사전할당량(t) + 예비분 상시 공급(t) + 예비분 방출(t) + KCU 전환 − 배출량(t)
 배출량(t)   = 2025년 인증배출량 ${f1(-sdv('인증배출량', 2025))} × (1 + 연 증감률)^(t − 2025)
-예비분 공급(t) = (배출허용총량(t) − 사전할당량(t)) × 공급 비율
+예비분 상시 공급(t) = (배출허용총량(t) − 사전할당량(t)) × 공급 비율   (기본 0)
+예비분 방출(t) = 가격이 1단계 공급가격을 넘을 때만, 아래 K-MSR 항 참조
 여유율(t)   = 여유분(t) ÷ 배출량(t)</div>
   <ul>
     <li>2026년의 전년도 이월은 2025년 실제 이월량 ${f1(-sdv('이월', 2025))}백만 KAU입니다.</li>
@@ -865,7 +887,9 @@ V.forecast = function () {
 연 인상률 = 3~5% + 보정계수,  보정계수 = 0.5 × (물가상승률 + GDP 성장률)</div>
   <ul>
     <li>이 계산기는 2027년 가격을 시작점으로 두고 2028년부터 선택한 연 인상률로 올립니다. 시작점은 낮은 안, 중간, 높은 안 세 가지이고 중간은 두 검토 범위의 가운데 값입니다. 낮은 시작가에는 높은 인상률, 높은 시작가에는 낮은 인상률을 짝지었습니다(발표의 설정 원칙).</li>
-    <li>관계식 값이 하단보다 낮으면 하단으로, 2단계 공급가격보다 높으면 2단계로 대체합니다(‡). 1단계를 넘는 구간은 정부가 예비분을 풀어 가격을 누르는 구간이라 표에 ¶로만 표시하고 값은 바꾸지 않았습니다. 풀리는 양과 시점은 알려진 바가 없어 임의로 모형화하지 않았습니다.</li>
+    <li>관계식 값이 하단보다 낮으면 하단으로, 2단계 공급가격보다 높으면 2단계로 대체합니다(‡).</li>
+    <li><b>예비분은 가격 조건부로 방출합니다.</b> 사전할당 중 유상할당분은 "정상 경매"로 계속 공급되는 것으로 보아 사전할당량에 포함해 둡니다(그대로 공급 합계에 들어 있음). 그 위에 얹는 물량은 4기 시장안정화예비분 ${f1(P4.resMsr / 1e6)}백만 톤이고, 2027년부터 두 관계식 평균 가격이 1단계 공급가격을 넘으면 가격을 1단계로 누르는 데 필요한 만큼 풀어 다음 해로 이월합니다. 풀이 소진되면 가격은 관계식을 따라 오르다 2단계 공급가격에서 막힙니다(2단계 이후 추가 공급량은 알려진 바가 없어 상한으로만 처리).</li>
+    <li>4기 기타용도 예비분 ${f1(P4.resOther / 1e6)}백만 톤은 신규·증설 추가할당과 할당 취소분 재배정용이라 시장 공급에서 뺐습니다. 3기에서도 최종 할당이 사전할당과 거의 같았습니다(29.08억 대 29.06억 톤).</li>
     <li>사다리는 수급 모형의 가격에 <b>제한을 거는 장치</b>이지 가격을 끌어올리는 모형이 아닙니다. 2030년 가격이 정부가 인용한 기준점(제1차 기본계획의 2030년 전망 ${f0(GOV2030)}원)보다 낮게 나오는 것은 모형이 이 점에 맞춰져 있지 않기 때문이며, 일부러 맞추지 않았습니다. 기준점은 NDC 달성에 필요한 감축비용을 가정한 정책 전망으로, 수급 균형에서 나온 가격이 아닙니다.</li>
     <li>정부는 3기에서 남은 물량을 약 ${f0(govTot)}백만 톤(기타용도 예비분 ${GOVHOLD.res}, 경매 잔여 ${GOVHOLD.auc}) 보유하고 있고, 시장 보유 이월은 약 115백만 톤(할당대상업체 106, 제3자 약 8.3)입니다. 위 "예비분 필요량" 타일은 누적 부족이 정부 보유분 안에서 해결되는 규모인지 보여 줍니다.</li>
     <li>유상할당 확대(발전 최대 50%, 발전 외 15%)와 벤치마크 강화는 기업 부담을 바꾸지만 총량 안에서 무상과 유상 사이의 구분이라 이 수급표의 합계는 바뀌지 않습니다. 총량 자체가 줄어드는 효과는 4기 할당계획의 사전할당량에 이미 들어 있습니다.</li>
