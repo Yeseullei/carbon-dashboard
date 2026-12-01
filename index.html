@@ -58,6 +58,7 @@ section.view{display:flex;flex-direction:column;gap:16px}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;min-width:0;display:flex;flex-direction:column;gap:8px}
 .panel h2{font-size:15px;font-weight:600;margin:0;text-wrap:balance;color:var(--head)}
 .panel .sub{font-size:12.5px;color:var(--ink2);margin:0}
+.btn{font:inherit;font-size:12.5px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}.btn:hover{border-color:var(--ink3)}
 .phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px}
 .chart{width:100%;height:340px}
 .chart.grow{flex:1;height:auto;min-height:340px}
@@ -264,7 +265,7 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
     <div class="panel"><h2>여유분 전망</h2><p class="sub">실적(2015–2025)과 시나리오(2026–2030), 백만 KAU</p><div class="chart" id="c-fc2"></div></div>
     <div class="panel"><h2>여유율과 가격의 관계</h2><p class="sub">점: 이행연도별 실적, 선: 관계식. 세로축은 로그 눈금</p><div class="chart" id="c-fc3"></div></div>
   </div>
-  <div class="panel"><h2>시나리오 수급표</h2><p class="sub">백만 KAU</p><div class="tblwrap"><table id="t-fc"></table></div>
+  <div class="panel"><div class="phead"><div><h2>시나리오 수급표</h2><p class="sub">백만 KAU</p></div><button class="btn" id="fc-dl" type="button">CSV 내려받기</button></div><div class="tblwrap"><table id="t-fc"></table></div>
     <p class="note" id="fc-note"></p></div>
   <div class="panel method" id="fc-method"></div>
 </section>
@@ -901,6 +902,11 @@ V.forecast = function () {
     <li>가격이 오르면 감축이 늘어 배출량이 줄어드는 반응, 이월·차입 제한, 유상할당 미낙찰, 제도 변경은 반영하지 않았습니다.</li>
   </ul>`;
 };
+$('#fc-dl').addEventListener('click', () => {   // 지금 화면의 가정과 결과(수급표, 가격, 사다리)를 엑셀에서 열리는 CSV로
+  const q = c => '"' + String(c).replace(/"/g, '""') + '"', rows = [...document.querySelectorAll('#t-fc tr')].map(tr => [...tr.children].map(c => c.innerText.replace(/\s*[†‡§¶]/g, '').trim()));
+  const head = [['가정', '배출 연 증감률 ' + $('#fc-g').value + '%', 'KCU ' + $('#fc-kcu').value + '백만', '예비분 상시 공급 ' + $('#fc-res').value + '%', '3기 보유 잔여 편입 ' + $('#fc-pool').value + '%', '이월 인정 ' + $('#fc-cf').value + '%', 'K-MSR 안 ' + fcKp() + ', 연 ' + $('#fc-i').value + '%'], []];
+  const csv = '\ufeff' + [...head, ...rows].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'})); a.download = '가격전망_시나리오.csv'; a.click(); URL.revokeObjectURL(a.href); });
 const fcFit = seg('fc-fit', () => V.forecast());
 const fcKp = seg('fc-kp', v => { $('#fc-i').value = KMSR[v].i; V.forecast(); });
 seg('fc-preset', v => { const s = PRESET[v]; $('#fc-g').value = s.g; $('#fc-res').value = s.res; $('#fc-kcu').value = s.kcu; V.forecast(); });
