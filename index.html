@@ -372,7 +372,7 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
       <div class="panel"><h2>발행, 소각, 잔여 재고 흐름</h2><p class="sub">백만 톤. 막대는 그해 발행(발행연도 기준)과 소각, 검은 선은 연말 잔여 재고, 점선은 CORSIA 선물 최근월물 연평균 가격(오른쪽 축, 달러)</p><div class="chart" id="c-vc1"></div></div>
       <div class="ctl"><div class="seg" id="vc-m"><button data-v="rem" aria-pressed="true">잔여 기준</button><button data-v="iss">발행 기준</button><button data-v="ret">소각 기준</button></div></div>
       <div class="grid2">
-        <div class="panel"><h2>유형별 구성</h2><p class="sub" id="vc-sub1"></p><div class="chart" id="c-vc2"></div></div>
+        <div class="panel"><h2>유형별 구성</h2><p class="sub" id="vc-sub1"></p><div class="chart tall" id="c-vc2"></div><p class="note" id="vc-tm-note"></p></div>
         <div class="panel"><h2>감축 vs 제거</h2><p class="sub" id="vc-sub2"></p><div class="chart" id="c-vc3"></div></div>
       </div>
       <div class="grid2">
@@ -418,6 +418,7 @@ const D = {"built":"2026-12-02","ndc":{"2021.10":{"NDC_전환":{"2018":269.6,"20
 const $ = s => document.querySelector(s);
 const f0 = n => n == null || isNaN(n) ? '–' : (Math.round(n) + 0).toLocaleString('ko-KR');
 const f1 = n => n == null || isNaN(n) ? '–' : n.toLocaleString('ko-KR', {minimumFractionDigits:1, maximumFractionDigits:1});
+const f2 = n => n == null || isNaN(n) ? '–' : n.toLocaleString('ko-KR', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = (n, d=1) => n == null || !isFinite(n) ? '–' : (n > 0 ? '+' : '') + (n*100).toFixed(d) + '%';
 const sum = a => a.reduce((x, y) => x + (y || 0), 0);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -1374,7 +1375,7 @@ r = 그날 적용되는 €STR (XESTRON Index, 연 %)</div>
 /* CORSIA 적격 배출권 프로젝트: 공급 현황, 재고 흐름, 구성 분해 */
 const VCM_T = {'Cookstoves': '쿡스토브', 'Leak Detection & Repair in Gas Systems': '가스누출 감축(LDAR)', 'Improved Forest Management': '산림경영 개선(IFM)', 'Avoided Grassland Conversion': '초지 전환 회피', 'Clean Water': '깨끗한 물 공급',
   'N2O Destruction in Nitric Acid Production': '질산 N2O 분해', 'Landfill Methane': '매립가스 메탄', 'Lower Carbon Cement & Concrete': '저탄소 시멘트·콘크리트', 'Community Boreholes': '지역 관정', 'Wetland Restoration': '습지 복원', 'Biomass': '바이오매스', 'Hydropower': '수력'};
-const vcT = r => VCM_T[r.type] || r.type;
+const vcT = r => r.type;   // 유형은 등록부 원문(영어) 그대로 쓴다
 const vcCat = r => r.type === 'Cookstoves' ? '쿡스토브' : r.type === 'Leak Detection & Repair in Gas Systems' ? '가스누출' : r.scope === 'Forestry & Land Use' ? '산림·토지' : '기타';
 const vcLab = r => r.ccp && r.art6 ? 'CCP + Article 6 승인' : r.ccp ? 'CCP만' : r.art6 ? 'Article 6 승인만' : '둘 다 없음 (CORSIA 적격만)';
 const vcRR = r => r.rr === 'Reduction' ? '감축' : r.rr === 'Impermanent Removal' ? '비영구 제거' : r.rr;
@@ -1410,9 +1411,10 @@ function mkVcm() {
   const tm = [...new Map(R.map(r => [vcCat(r), 0])).keys()].map(c => ({name: c, children: [...R.filter(r => vcCat(r) === c).reduce((mp, r) => mp.set(vcT(r), (mp.get(vcT(r)) || 0) + key(r)), new Map())].filter(a => a[1] > 0).map(([n, v]) => ({name: n, value: +mt(v).toFixed(3)}))})).filter(c => c.children.length);
   tm.forEach(c => { c.value = c.children.reduce((a, x) => a + x.value, 0); });
   const tot = sum(tm.map(c => c.value));
-  $('#vc-sub1').textContent = `${ML} 기준 백만 톤. 큰 상자는 쿡스토브, 가스누출, 산림·토지, 기타이고 그 안은 세부 유형`;
-  draw('c-vc2', {tooltip: {formatter: q => `<b>${q.name}</b><br>${f1(q.value)}백만 톤 (${(q.value / tot * 100).toFixed(1)}%)`}, legend: false, series: [{type: 'treemap', roam: false, nodeClick: false, breadcrumb: {show: false}, width: '100%', height: '100%', top: 0, bottom: 0, left: 0, right: 0,
-    label: {show: true, formatter: q => `${q.name}\n${f1(q.value)}백만 (${(q.value / tot * 100).toFixed(0)}%)`, fontSize: 12, color: '#fff'}, upperLabel: {show: true, height: 22, color: '#fff', fontSize: 12, fontWeight: 600},
+  $('#vc-sub1').textContent = `${ML} 기준 백만 톤. 큰 상자는 쿡스토브, 가스누출, 산림·토지, 기타이고 그 안은 등록부 원문의 세부 유형입니다. 상자를 클릭하면 확대되고 아래 이동 경로(맨 위로)를 누르면 돌아옵니다`;
+  $('#vc-tm-note').innerHTML = tm.map(c => `<b>${c.name}</b> ${f1(c.value)}백만 (${(c.value / tot * 100).toFixed(1)}%): ` + [...c.children].sort((a, b) => b.value - a.value).map(x => `${x.name} ${f2(x.value)}`).join(', ')).join('<br>');
+  draw('c-vc2', {tooltip: {formatter: q => `<b>${(q.treePathInfo || []).slice(1).map(x => x.name).join(' > ') || q.name}</b><br>${f2(q.value)}백만 톤 (${(q.value / tot * 100).toFixed(1)}%)`}, legend: false, series: [{type: 'treemap', roam: false, nodeClick: 'zoomToNode', breadcrumb: {show: true, left: 'center', bottom: 2, height: 22, itemStyle: {color: css('--surface2'), borderColor: css('--line'), textStyle: {color: css('--ink2')}}, emphasis: {itemStyle: {color: css('--surface2')}}}, width: '100%', top: 0, bottom: 30, left: 0, right: 0,
+    label: {show: true, formatter: q => `${q.name}\n${f1(q.value)}백만 (${(q.value / tot * 100).toFixed(0)}%)`, fontSize: 11.5, color: '#fff', overflow: 'truncate', ellipsis: '…'}, upperLabel: {show: true, height: 22, color: '#fff', fontSize: 12, fontWeight: 600},
     itemStyle: {borderColor: css('--surface'), borderWidth: 2, gapWidth: 2}, levels: [{itemStyle: {borderWidth: 0, gapWidth: 4}}, {colorSaturation: [.35, .6], itemStyle: {borderColorSaturation: .7, gapWidth: 2, borderWidth: 2}}],
     data: tm.map((c, i) => Object.assign(c, {itemStyle: {color: S([1, 3, 2, 4][i % 4])}}))}]});
   const rr = ['Reduction', 'Impermanent Removal'].map(k => ({name: vcRR({rr: k}), value: +mt(R.filter(r => r.rr === k).reduce((a, r) => a + key(r), 0)).toFixed(2)}));
