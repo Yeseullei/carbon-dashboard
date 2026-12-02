@@ -1076,6 +1076,27 @@ function plantSeries(name) {
 }
 const coalFactor = () => sum(G5N.map(nm => calib5(nm, CAL_YEARS))) / G5N.length;
 function fuelFactor(cat) { return /석탄/.test(cat) ? coalFactor() : /LNG/.test(cat) ? LNGF : null; }
+// 석탄 이용률(전력통계 > 석탄 현황과 같은 계산): 기업의 석탄 발전소를 발전기 현황 연결표에서 찾는다
+function coalRowsOf(c) {
+  const C = D.coal; if (!C) return []; const al = D.alias || {};
+  return C.rows.filter(o => o.cap.some(x => x) && ((c.plants || []).some(p => o.wp.includes(p) || o.wp.includes(al[p])) || (o.kind === '발전사' && o.co && coOf(o.co) && coOf(o.co).k === c.k)));
+}
+function clAggRows(rows, a, b) { const T = D.coal.t; let g = 0, cc = 0; rows.forEach(o => { for (let i = a; i < b; i++) if (o.cap[i] && o.gen[i] != null) { g += o.gen[i]; cc += o.cap[i] * clHrs(T[i]) / 1000; } }); return cc ? g / cc * 100 : null; }
+const clCapNow = o => { for (let i = o.cap.length - 1; i >= 0; i--) if (o.cap[i]) return o.cap[i]; return 0; };
+function coalTile(CL) {
+  const T = D.coal.t, nT = T.length, pc = v => v == null ? '–' : v.toFixed(0) + '%', all = D.coal.rows.filter(o => o.kind !== '집단에너지' && o.cap.some(x => x));
+  const u12 = clAggRows(CL, nT - 12, nT), p12 = nT >= 24 ? clAggRows(CL, nT - 24, nT - 12) : null, um = clAggRows(CL, nT - 1, nT), a12 = clAggRows(all, nT - 12, nT), cap = sum(CL.map(clCapNow));
+  const e12 = CL.some(o => o.reg === '강원') ? clAggRows(all.filter(o => o.reg === '강원'), nT - 12, nT) : null;
+  return tile('석탄 설비 이용률 (최근 12개월)', `${pc(u12)}`, `직전 12개월 ${pc(p12)} · ${T[nT - 1]} ${pc(um)} · 설비 ${f0(cap)}MW<br>발전용 석탄 전국 ${pc(a12)} 대비 ${u12 != null && a12 != null ? (u12 - a12 >= 0 ? '+' : '') + (u12 - a12).toFixed(0) + '%p' : '–'}` + (e12 != null ? ` · 동해안(강원) 평균 ${pc(e12)}` : ''));
+}
+function coalUtilChart(CL) {
+  const T = D.coal.t, all = D.coal.rows.filter(o => o.kind !== '집단에너지' && o.cap.some(x => x)), ut1 = (rows, i) => { const v = clAggRows(rows, i, i + 1); return v == null ? null : +v.toFixed(1); };
+  draw('c-co6', {tooltip: {trigger: 'axis', valueFormatter: v => v == null ? '–' : v.toFixed(0) + '%'}, legend: {type: 'scroll'}, xAxis: cat(T), yAxis: val({min: 0, max: 100, axisLabel: {formatter: '{value}%'}}),
+    series: [...CL.map((o, k) => ln(o.name, T.map((_, i) => ut1([o], i)), mkPal(k), {lineStyle: {width: 1.8, color: mkPal(k)}, symbolSize: 4})),
+      ...(CL.length > 1 ? [ln('합계', T.map((_, i) => ut1(CL, i)), css('--ink'), {lineStyle: {width: 3, color: css('--ink')}, symbolSize: 5})] : []),
+      ln('발전용 석탄 전국', T.map((_, i) => ut1(all, i)), css('--ink3'), {symbol: 'none', lineStyle: {width: 1.5, type: 'dashed', color: css('--ink3')}})]});
+  $('#co-cl-n').textContent = '이용률은 월 발전량 ÷ (설비용량 × 월 시간)입니다. 설비용량은 전력거래소 발전기 현황 기준이라 신규 호기가 가동하기 전 달은 낮게 나올 수 있고' + (CL.some(o => o.reg === '강원') ? ', 동해안(강원)은 송전망 부족으로 출력이 제한된다는 보도가 있습니다(석탄 현황에서 지역 비교)' : '') + '.';
+}
 // 보유 발전소의 발전량 기반 추정 배출 (지난 해는 실적, 올해는 실적 + 남은 달 예측)
 function coPlantEst(c) {
   const PL = D.power.plants, T = PL.t, nP = T.length, list = c.plants.map(plantSeries).filter(Boolean), lastY = +T[nP - 1].slice(0, 4), mm = +T[nP - 1].slice(5), h = 12 - mm, fullY = lastY - 1;
@@ -1094,9 +1115,11 @@ function coPlants(c) {
   const r = yoyBlock('c-co4', 't-co4', cur.v);
   $('#co-pl-sub').textContent = `${cur.name} · GWh. ${r.lastP}까지 실적, 이후 ${r.hP}개월은 예측 (계절 나이브 + 최근 3개월 성장률 보정)`;
   const fullY = PE.fullY, lastY = PE.lastY, p4 = c.p4 || {};
-  const lines = PE.rows.map(o => [o.x.name, o.x.cat, f0(o.g12), f0(o.p12), o.p12 > 0 ? pct(o.g12 / o.p12 - 1) : '–', f0(o.g25), o.e25 == null ? '–' : kt(o.e25), f0(o.g26), o.e26 == null ? '–' : `<b>${kt(o.e26)}</b>`, spark(o.x.v)]);
-  if (PE.rows.length > 1) lines.push(`<tr class="sum"><td>합계</td><td></td><td>${f0(sum(PE.rows.map(o => o.g12)))}</td><td>${f0(sum(PE.rows.map(o => o.p12)))}</td><td></td><td>${f0(sum(PE.rows.map(o => o.g25)))}</td><td>${kt(sum(PE.rows.map(o => o.e25 || 0)))}${PE.e25 == null ? '*' : ''}</td><td>${f0(PE.g26)}</td><td>${kt(sum(PE.rows.map(o => o.e26 || 0)))}${PE.e26 == null ? '*' : ''}</td><td></td></tr>`);
-  table('t-co5', ['발전소', '구분', '최근 12개월 (GWh)', '직전 12개월', '증감', `${fullY}년 발전량`, `${fullY}년 추정 배출 (천 톤)`, `${lastY}년 발전량 (예측 포함)`, `${lastY}년 추정 배출 (천 톤)`, '추이'], lines);
+  const clOf = o => D.coal && D.coal.rows.find(z => z.cap.some(x => x) && (z.wp.includes(o.x.name) || z.wp.includes((D.alias || {})[o.x.name]))), nCl = D.coal ? D.coal.t.length : 0;
+  const lines = PE.rows.map(o => { const z = clOf(o), u = z ? clAggRows([z], nCl - 12, nCl) : null; return [o.x.name, o.x.cat, f0(o.g12), f0(o.p12), o.p12 > 0 ? pct(o.g12 / o.p12 - 1) : '–', f0(o.g25), o.e25 == null ? '–' : kt(o.e25), f0(o.g26), o.e26 == null ? '–' : `<b>${kt(o.e26)}</b>`, z ? f0(clCapNow(z)) : '–', u == null ? '–' : u.toFixed(0) + '%', spark(o.x.v)]; });
+  const zs = PE.rows.map(clOf).filter(Boolean);
+  if (PE.rows.length > 1) lines.push(`<tr class="sum"><td>합계</td><td></td><td>${f0(sum(PE.rows.map(o => o.g12)))}</td><td>${f0(sum(PE.rows.map(o => o.p12)))}</td><td></td><td>${f0(sum(PE.rows.map(o => o.g25)))}</td><td>${kt(sum(PE.rows.map(o => o.e25 || 0)))}${PE.e25 == null ? '*' : ''}</td><td>${f0(PE.g26)}</td><td>${kt(sum(PE.rows.map(o => o.e26 || 0)))}${PE.e26 == null ? '*' : ''}</td><td>${zs.length ? f0(sum(zs.map(clCapNow))) : ''}</td><td>${zs.length ? (clAggRows(zs, nCl - 12, nCl) || 0).toFixed(0) + '%' : ''}</td><td></td></tr>`);
+  table('t-co5', ['발전소', '구분', '최근 12개월 (GWh)', '직전 12개월', '증감', `${fullY}년 발전량`, `${fullY}년 추정 배출 (천 톤)`, `${lastY}년 발전량 (예측 포함)`, `${lastY}년 추정 배출 (천 톤)`, '석탄 설비 (MW)', '석탄 이용률 12개월', '추이'], lines);
   document.querySelectorAll('#t-co5 td:nth-child(2),#t-co5 th:nth-child(2)').forEach(e => e.classList.add('l'));
   const e = emOf(c, fullY), ref = e ? e.v : null, p26 = p4[lastY], noOb = p4[lastY] === 0 && (p4[lastY + 1] || 0) > 0;
   $('#co-pl-note').innerHTML = `추정 배출 = 발전량 × 배출계수(석탄 ${coalFactor().toFixed(2)}, LNG ${LNGF} tCO₂/MWh, 석탄 계수는 발전5사 보정값의 평균). ${lastY}년은 ${PE.mm}월까지 실적에 남은 ${PE.h}개월 예측(계절 나이브 + 최근 3개월 성장률 보정)을 더한 값입니다.` +
@@ -1125,10 +1148,13 @@ function coShow(k) {
   if (tyNew) { const pv = tm[tyNew - 1]; h += tile(`${tyNew}년 배출량 (목표관리 명세서)`, `${kt(tm[tyNew])}<small>천 톤</small>`, `${c.tmk[tyNew] || ''} 기준${pv ? ' · 전년 대비 ' + pct(tm[tyNew] / pv - 1) : ''} · 명세서 ${basisOf(tyNew)}`); }
   if (p4[2026] === 0 && p4[2027]) h += tile('4차 사전할당', `2026 의무 없음`, `2027년부터 할당대상 · 2027 ${kt(p4[2027])} → 2030 ${kt(p4[2030])}천 톤`);
   else if (p4[2026]) { const ref = d ? d[E.em] : tyNew ? tm[tyNew] : null; h += tile('4차 사전할당 (2026 → 2030)', `${kt(p4[2026])} → ${kt(p4[2030])}<small>천 톤</small>`, ref ? `2026 할당은 ${d ? yl : tyNew}년 배출량의 ${(p4[2026] / ref * 100).toFixed(0)}%` : '4차 신규 할당 대상'); }
+  { const CL0 = coalRowsOf(c); if (CL0.length) h += coalTile(CL0); }
   h += `</div><div class="panel"><h2>할당량과 배출량</h2><p class="sub">막대: 3차 사전할당(조정)·4차 사전할당, 실선: 인증배출량, 점선: 목표관리 명세서 배출량, 속이 빈 마름모: 올해 발전량 기반 추정 배출 (천 톤)</p><div class="chart" id="c-co1"></div></div>`;
   if (c.plants) h += `<div class="panel"><div class="phead"><div><h2>보유 발전소 월별 발전량</h2><p class="sub" id="co-pl-sub"></p></div><select id="co-pl" aria-label="발전소"></select></div>
     <div class="chart short" id="c-co4"></div><div class="tblwrap" style="max-height:none"><table id="t-co4" class="compact"></table></div></div>
     <div class="panel"><h2>보유 발전소</h2><p class="sub">전력통계월보 7-2 기준, 발전소-기업 대응표로 연결</p><div class="tblwrap" style="max-height:none"><table id="t-co5" class="compact"></table></div><p class="note" id="co-pl-note"></p></div>`;
+  const CLr = coalRowsOf(c);
+  if (CLr.length) h += `<div class="panel"><div class="phead"><div><h2>석탄 발전소 이용률 (월)</h2><p class="sub">발전량 ÷ (설비용량 × 월 시간), 전력통계월보와 발전기 현황</p></div><a class="btn" href="#power" id="co-cl">석탄 현황에서 지역 비교 보기</a></div><div class="chart short" id="c-co6"></div><p class="note" id="co-cl-n"></p></div>`;
   if (ys.length) h += `<div class="panel"><h2>연도별 과부족</h2><p class="sub">확보량(무상할당 + 전기이월) − 인증배출량 (천 톤)</p><div class="chart short" id="c-co2"></div></div>`;
   if (ys.length || tmY.length) h += `<div class="panel"><h2>연도별 명세</h2><p class="sub">천 톤(KAU 또는 tCO₂)</p><div class="tblwrap"><table id="t-co"></table></div><p class="note">${ys.length ? '유상 경매 낙찰량은 업체별 공개값이 없어 전체 낙찰량을 배분한 추정치입니다. ' : ''}${tmY.length ? '목표관리 명세서 배출량은 목표관리업체가 직전 3년 실적으로 할당대상업체에 지정되기 전의 신고(검증) 배출량으로, ETS 인증배출량과 기준이 달라 값이 다를 수 있습니다.' : ''}</p></div>`;
   if (genco) h += `<div class="panel"><h2>${genco} 연료별 발전량</h2><p class="sub">전력통계월보, 연간 GWh</p><div class="chart" id="c-co3"></div></div>`;
@@ -1157,6 +1183,7 @@ function coShow(k) {
     table('t-co', ['', ...ax], [...rowsE, ...rowsP4, ...rowsG, ...rowsT]);
   }
   if (c.plants) { $('#co-pl').innerHTML = ''; coPlants(c); }
+  if (CLr.length) { coalUtilChart(CLr); $('#co-cl').onclick = e => { e.preventDefault(); location.hash = 'power'; setTimeout(() => $('#pw-view button[data-v="d"]').click(), 150); }; }
   if (genco) { const G = D.power.gencoY, gs = G.s[genco];
     draw('c-co3', {tooltip: {axisPointer: {type: 'shadow'}}, xAxis: cat(G.t), yAxis: val({}),
       series: FUELS.filter(f => gs[f] && sum(gs[f]) > 0).map(f => stackBar(f, gs[f].map(Math.round), S(FUELC[FUELS.indexOf(f)])))}); }
