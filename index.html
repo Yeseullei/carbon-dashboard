@@ -62,6 +62,7 @@ section.view{display:flex;flex-direction:column;gap:16px}
 .inl{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink2)}.inl input[type=date]{font:inherit;font-size:12.5px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
 .chks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 10px}.chks label{display:inline-flex;gap:5px;align-items:center;font-size:12.5px;color:var(--ink2);cursor:pointer}.chks i{display:inline-block;width:10px;height:10px;border-radius:2px}
 #pw-view,#cl-grp,#in-sub,#p5-sel,#cm-cat,#tr-pre,#tr-per{flex-wrap:wrap;max-width:100%}
+.yy-list{margin:10px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--ink2);max-width:92ch}.yy-list b{color:var(--ink)}
 .phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px}
 .chart{width:100%;height:340px}
 .chart.grow{flex:1;height:auto;min-height:340px}
@@ -301,6 +302,18 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
 </section>
 
 <section class="view" id="v-sector" hidden>
+  <div id="yy-box" hidden>
+    <div class="panel"><h2>올해 vs 작년: 할당기업 매매</h2><p class="sub" id="yy-sub"></p>
+      <p class="lede" id="yy-head" style="font-weight:600;color:var(--head);font-size:16px"></p>
+      <div class="ctl"><div class="seg" id="yy-mode"><button data-v="cum" aria-pressed="true">누적 (첫 달부터)</button><button data-v="one">한 달만</button></div><label class="inl">기준월 <select id="yy-end" aria-label="기준월"></select></label></div>
+      <div class="tiles" id="yy-tiles"></div>
+      <div class="grid2" style="margin-top:12px">
+        <div><div class="chart" id="c-yy1" style="height:360px"></div><button class="btn" id="yy-s1" type="button">PNG 저장</button></div>
+        <div><div class="chart" id="c-yy2" style="height:360px"></div><button class="btn" id="yy-s2" type="button">PNG 저장</button></div>
+      </div>
+      <ul class="yy-list" id="yy-bul"></ul><p class="note" id="yy-hyp" style="margin-top:6px"></p>
+    </div>
+  </div>
   <p class="lede" id="sec-lede"></p>
   <div class="ctl"><div class="seg" id="sec-ct"><button data-v="KAU26" aria-pressed="true">KAU26</button><button data-v="KAU25" aria-pressed="false">KAU25</button><button data-v="KAU24" aria-pressed="false">KAU24</button></div>
     <div class="seg" id="sec-mode"><button data-v="sum" aria-pressed="true">요약</button><button data-v="det" aria-pressed="false">세부 부문</button></div></div>
@@ -1816,7 +1829,79 @@ const pwDraw = () => { ({a: V.power, b: V.power5, c: V.powerNR, d: V.powerCoal}[
 
 /* ── 7-2. 수급 주체 (부문별 매수·매도) ─────────────────── */
 const SEC_COL = {'시장조성자': 3, '기타 시장참여자': 0, '증권사 (구분 없음)': 3, '발전(전기업)': 1, '산업': 2, '증권사': 3, '기타 업종': 4, '공공·기타': 4, '전환 기타': 5, '건물': 6, '수송': 7, '폐기물': 8};
+/* 수급 주체: 올해 vs 작년 해설 (같은 달끼리 비교, 숫자는 모두 데이터에서 계산) */
+function secYY() {
+  const SX = D.sector, box = $('#yy-box'); box.hidden = true;
+  if (!SX) return;
+  const cts = Object.keys(SX.months).filter(c => SX.months[c].length).sort(), cur = cts.reduce((a, c) => last(SX.months[c]) > last(SX.months[a]) ? c : a, cts[0]);
+  const prev = 'KAU' + (+cur.slice(3) - 1), pmOf = m => (+m.slice(0, 4) - 1) + m.slice(4), both = SX.months[cur].filter(m => (SX.months[prev] || []).includes(pmOf(m)));
+  if (!both.length) return;
+  box.hidden = false;
+  const sel = $('#yy-end'), keepEnd = sel.value && both.includes(sel.value) ? sel.value : last(both);
+  sel.innerHTML = both.map(m => `<option>${m}</option>`).join(''); sel.value = keepEnd;
+  const one = yyMode() === 'one', ms = one ? [keepEnd] : both.filter(m => m <= keepEnd), pms = ms.map(pmOf);
+  const yC = '20' + cur.slice(3), yP = '20' + prev.slice(3), lab = a => a.length === 1 ? a[0] : `${a[0]}~${last(a).slice(5)}월 누적`;
+  const agg = (ct, mm) => { const o = {gen: {b: 0, s: 0}, ex: {b: 0, s: 0}, det: {}, ind: {}};
+    SX.rows.forEach(r => { if (r[0] !== ct || !mm.includes(r[1]) || r[2] === '증권사') return; const k = r[4] === '매수' ? 'b' : 's', d = r[2] === '기타' ? '공공·기타' : r[2];
+      (r[6] === '발전' ? o.gen : o.ex)[k] += r[5]; (o.det[d] = o.det[d] || {b: 0, s: 0})[k] += r[5]; (o.ind[r[3]] = o.ind[r[3]] || {b: 0, s: 0})[k] += r[5]; }); return o; };
+  const C = agg(cur, ms), P = agg(prev, pms), NAc = (SX.na || {})[cur] || {};
+  const alloc = o => ({b: o.gen.b + o.ex.b, s: o.gen.s + o.ex.s}), aC = alloc(C), aP = alloc(P);
+  const volOf = (ct, m) => { const na = ((SX.na || {})[ct] || {})[m]; if (na) { const b = SX.rows.filter(r => r[0] === ct && r[1] === m && r[2] !== '증권사' && r[4] === '매수').reduce((x, r) => x + r[5], 0); return b + na.mm.b + na.oth.b; } return (SX.vol[ct] || {})[m] || 0; };
+  const vC = sum(ms.map(m => volOf(cur, m))), vP = sum(pms.map(m => volOf(prev, m)));
+  const avgP = mm => { const a = PX.p.filter((_, i) => mm.includes(PX.d[i].slice(0, 7))); return a.length ? sum(a) / a.length : null; }, pC = avgP(ms), pP = avgP(pms);
+  const net = o => o.b - o.s, mt = v => f1(v / 1e4), sg = v => (v > 0 ? '+' : '') + mt(v), pc = (a, b) => b ? pct(a / b - 1, 0) : '–';
+  const exNetC = net(C.ex), exNetP = net(P.ex), genNetC = net(C.gen), genNetP = net(P.gen), exSellDrop = P.ex.s ? 1 - C.ex.s / P.ex.s : null;
+  $('#yy-sub').textContent = `${lab(pms)}(${prev})와 ${lab(ms)}(${cur}) 비교. ${one ? '선택한 한 달만' : '종목 첫 달부터 선택한 달까지 합산(누적)'}이고, 할당기업이 아닌 참여자는 제외한 할당기업 거래만 비교`;
+  $('#yy-head').textContent = Math.sign(exNetC) !== Math.sign(exNetP) ? `발전 외 할당기업이 ${exNetP < 0 ? '순매도' : '순매수'} ${sg(exNetP)}만톤에서 ${exNetC < 0 ? '순매도' : '순매수'} ${sg(exNetC)}만톤으로 돌아섰습니다`
+    : `할당기업 순매수가 ${sg(net(aP))}만톤에서 ${sg(net(aC))}만톤으로 ${net(aC) > net(aP) ? '커졌습니다' : '줄었습니다'}`;
+  $('#yy-tiles').innerHTML = tile('거래량 (할당기업 외 포함)', `${mt(vC)}<small>만톤</small>`, `${yP} ${mt(vP)}만톤 ${pc(vC, vP)} · 평균 가격 ${pP ? f0(pP) : '–'} → ${pC ? f0(pC) : '–'}원 (${pP && pC ? (pC / pP).toFixed(1) + '배' : '–'})`) +
+    tile('할당기업 순매수', `${sg(net(aC))}<small>만톤</small>`, `${yP} ${sg(net(aP))}만톤 · 매수 ${mt(aP.b)} → ${mt(aC.b)}, 매도 ${mt(aP.s)} → ${mt(aC.s)}`) +
+    tile('발전 외 순매수', `${sg(exNetC)}<small>만톤</small>`, `${yP} ${sg(exNetP)}만톤 · 매도 ${mt(P.ex.s)} → ${mt(C.ex.s)} (${exSellDrop == null ? '–' : pct(-exSellDrop, 0)})`) +
+    tile('발전 순매수', `${sg(genNetC)}<small>만톤</small>`, `${yP} ${sg(genNetP)}만톤 · 매도 ${mt(P.gen.s)} → ${mt(C.gen.s)}`);
+  // 차트 1: 부문별 매수·매도
+  const ttl = (t, s) => ({text: t, subtext: s, left: 8, top: 2, textStyle: {fontSize: 15, fontWeight: 600, color: css('--head')}, subtextStyle: {color: css('--ink2'), fontSize: 11.5}});
+  const src = txt => [{type: 'text', left: 8, bottom: 3, style: {text: txt, fill: css('--ink3'), fontSize: 10.5}}], SRC = '자료: KRX 배출권시장 부문별 거래현황 · 탄소·전력 대시보드';
+  const cats = ['발전 매수', '발전 매도', '발전 외 매수', '발전 외 매도'], vP1 = [P.gen.b, P.gen.s, P.ex.b, P.ex.s], vC1 = [C.gen.b, C.gen.s, C.ex.b, C.ex.s];
+  const lb = {show: true, position: 'top', color: css('--ink'), fontSize: 11.5, formatter: q => f1(q.value)};
+  draw('c-yy1', {title: ttl('할당기업 부문별 매수·매도', `${lab(pms)} vs ${lab(ms)}, 만톤`), legend: {top: 48, left: 8}, graphic: src(SRC), grid: {top: 92, bottom: 30, left: 8, right: 12, containLabel: true},
+    tooltip: {trigger: 'axis', axisPointer: {type: 'shadow'}, valueFormatter: v => f1(v) + '만톤'}, xAxis: cat(cats), yAxis: val({}),
+    series: [{name: `${yP} (${prev})`, type: 'bar', barMaxWidth: 36, data: vP1.map(v => +(v / 1e4).toFixed(1)), itemStyle: {color: css('--ghost'), borderRadius: [4, 4, 0, 0]}, label: lb},
+      {name: `${yC} (${cur})`, type: 'bar', barMaxWidth: 36, data: vC1.map(v => +(v / 1e4).toFixed(1)), itemStyle: {color: S(1), borderRadius: [4, 4, 0, 0]}, label: lb}]});
+  // 차트 2: 부문별 순매수
+  const dets = ['발전(전기업)', '산업', '전환 기타', '수송', '폐기물', '건물', '공공·기타'].filter(d => (C.det[d] && (C.det[d].b || C.det[d].s)) || (P.det[d] && (P.det[d].b || P.det[d].s)));
+  const dn = (o, d) => o.det[d] ? net(o.det[d]) : 0, glass = '유리 및 유리제품 제조업', steam = '증기, 냉·온수 및 공기 조절 공급업', sgcOn = P.ind[glass] && P.ind[glass].s > 0 && C.ind[steam];
+  const lb2 = {show: true, position: 'top', color: css('--ink'), fontSize: 11, formatter: q => q.value === 0 ? '' : (q.value > 0 ? '+' : '') + f1(q.value)};
+  draw('c-yy2', {title: ttl('부문별 순매수 (매수 − 매도)', `${lab(pms)} vs ${lab(ms)}, 만톤. 위가 산 쪽, 아래가 판 쪽` + (sgcOn ? '\n작년 산업에는 유리 업종으로 잡힌 SGC에너지 포함(올해는 전환 기타)' : '')), legend: {top: sgcOn ? 64 : 48, left: 8},
+    graphic: src(SRC), grid: {top: sgcOn ? 108 : 92, bottom: 30, left: 8, right: 12, containLabel: true},
+    tooltip: {trigger: 'axis', axisPointer: {type: 'shadow'}, valueFormatter: v => (v > 0 ? '+' : '') + f1(v) + '만톤'}, xAxis: cat(dets.map(d => d === '발전(전기업)' ? '발전' : d)), yAxis: val({}),
+    series: [{name: `${yP} (${prev})`, type: 'bar', barMaxWidth: 34, data: dets.map(d => +(dn(P, d) / 1e4).toFixed(1)), itemStyle: {color: css('--ghost'), borderRadius: [4, 4, 4, 4]}, label: lb2},
+      {name: `${yC} (${cur})`, type: 'bar', barMaxWidth: 34, data: dets.map(d => +(dn(C, d) / 1e4).toFixed(1)), itemStyle: {color: S(1), borderRadius: [4, 4, 4, 4]}, label: lb2}]});
+  // 해설 문장
+  const topInd = (o, sign, n) => Object.entries(o.ind).map(([k, v]) => [k, net(v)]).filter(x => sign * x[1] > 0).sort((a, b) => sign * (b[1] - a[1])).slice(0, n).map(x => `${x[0].replace(/ 제조업| 서비스업/g, '')} ${sg(x[1])}`).join(', ');
+  const bul = [];
+  bul.push(`<b>거래 규모</b>: 거래량은 ${mt(vP)}만톤에서 ${mt(vC)}만톤으로 ${pc(vC, vP)}이고, 평균 가격은 ${pP ? f0(pP) : '–'}원에서 ${pC ? f0(pC) : '–'}원으로 ${pP && pC ? (pC / pP).toFixed(1) + '배' : ''}입니다. 할당기업 매도는 ${mt(aP.s)}만톤에서 ${mt(aC.s)}만톤(${pc(aC.s, aP.s)})으로 거의 그대로인데, 순매수는 ${sg(net(aP))}만톤에서 ${sg(net(aC))}만톤입니다.`);
+  bul.push(`<b>매도 주체의 이동</b>: 작년 매도의 ${(P.ex.s / aP.s * 100).toFixed(0)}%가 발전 외 업종이었고, 올해는 발전이 ${(C.gen.s / aC.s * 100).toFixed(0)}%입니다. 발전 외 매도는 ${mt(P.ex.s)}만톤에서 ${mt(C.ex.s)}만톤(${pc(C.ex.s, P.ex.s)}), 발전 매도는 ${mt(P.gen.s)}만톤에서 ${mt(C.gen.s)}만톤으로 바뀌었습니다. 발전 외 매수는 ${mt(P.ex.b)}만톤에서 ${mt(C.ex.b)}만톤(${pc(C.ex.b, P.ex.b)})입니다.`);
+  bul.push(`<b>업종</b>: 작년 순매도 상위는 ${topInd(P, -1, 3) || '–'}, 올해는 ${topInd(C, -1, 3) || '–'}입니다. 올해 순매수 상위는 ${topInd(C, 1, 3) || '–'}입니다.`);
+  const naM = ms.filter(m => NAc[m]);
+  if (naM.length) { const mm = sum(naM.map(m => NAc[m].mm.b - NAc[m].mm.s)), ot = sum(naM.map(m => NAc[m].oth.b - NAc[m].oth.s));
+    bul.push(`<b>시장조성자</b>: 올해는 시장조성자가 순${mm < 0 ? '매도' : '매수'} ${mt(Math.abs(mm))}만톤, 기타 시장참여자가 순${ot < 0 ? '매도' : '매수'} ${mt(Math.abs(ot))}만톤으로, 할당기업이 산 물량을 주로 시장조성자가 받았습니다(작년은 구분 자료가 없음).`); }
+  if (sgcOn) { const g = P.ind[glass], adj = net(P.det['산업'] || {b: 0, s: 0}) + g.s - g.b;
+    bul.push(`<b>업종 분류 유의</b>: SGC에너지가 작년에는 유리 업종, 올해는 증기·냉온수 업종으로 잡혀 업종별 비교가 왜곡됩니다. 작년 유리 업종 순${net(g) < 0 ? '매도' : '매수'} ${mt(Math.abs(net(g)))}만톤을 전부 SGC에너지로 보면 작년 산업 순매수는 ${sg(net(P.det['산업'] || {b: 0, s: 0}))}만톤에서 ${sg(adj)}만톤이 됩니다. 발전 외 합계는 이 분류와 무관합니다.`); }
+  const dec = SX.rows.filter(r => r[0] === prev && r[1] === yP + '-12' && r[2] !== '증권사'), dB = sum(dec.filter(r => r[4] === '매수').map(r => r[5])), dS = sum(dec.filter(r => r[4] === '매도').map(r => r[5]));
+  if (dec.length && !SX.months[cur].includes(yC + '-12')) bul.push(`<b>12월이 관건</b>: 작년 12월에는 할당기업 매수 ${mt(dB)}만톤, 매도 ${mt(dS)}만톤으로 연중 가장 큰 거래(연말 쏠림)가 나왔습니다. 올해 12월 자료가 들어오면 이 비교가 자동으로 갱신됩니다.`);
+  const cm = D.carryMult || {}, pr = pP && pC ? pC / pP : null;
+  const hyp = exSellDrop != null && exSellDrop >= .3 && exNetC > 0 && pr && pr > 1.5
+    ? `가격이 ${pr.toFixed(1)}배 오른 가운데 발전 외 할당기업의 매도가 ${(exSellDrop * 100).toFixed(0)}% 줄고 순매수로 돌아섰습니다. 가격이 높아질수록 매도가 늘어난다는 통상의 반응과 반대여서, 할당기업이 매도를 미루고 있다는 해석과 맞습니다. 배경으로 ${cm[yP] && cm[yC] ? `이월배수 확대(${cm[yP]}배에서 ${cm[yC]}배)와 ` : ''}K-MSR 발표로 가격 경로를 예측하기 쉬워진 점이 거론됩니다. 다만 ${ms.length === 1 ? '한 달' : ms.length + '개월'}의 비교이고 4기 첫해라 원인을 이 자료만으로 확정할 수는 없습니다.`
+    : `발전 외 매도는 작년 같은 기간 대비 ${exSellDrop == null ? '–' : pct(-exSellDrop, 0)}, 순매수는 ${sg(exNetC)}만톤입니다. 이 구간에서는 할당기업이 매도를 미루고 있다는 뚜렷한 신호가 없습니다.`;
+  $('#yy-bul').innerHTML = bul.map(t => `<li>${t}</li>`).join('');
+  $('#yy-hyp').innerHTML = `<b>해석</b> ${hyp}`;
+}
+const yyMode = seg('yy-mode', () => secYY());
+$('#yy-end').addEventListener('change', () => secYY());
+['yy-s1', 'yy-s2'].forEach((id, k) => document.getElementById(id).addEventListener('click', () => { const c = charts['c-yy' + (k + 1)]; if (!c) return;
+  const a = document.createElement('a'); a.href = c.getDataURL({type: 'png', pixelRatio: 2, backgroundColor: css('--surface')}); a.download = `수급주체_올해vs작년_${k + 1}.png`; a.click(); }));
 V.sector = function () {
+  secYY();
   const SX = D.sector;
   if (!SX) { $('#sec-lede').textContent = 'DB에 sector_trade 표가 없습니다. tools\\load_sector_trading.py 로 SectorTradingTrends.xlsx 를 적재한 뒤 다시 빌드하세요.'; return; }
   const ct = secCt(), mode = secMode(), months = SX.months[ct] || [], vol = (SX.vol[ct] || {});
