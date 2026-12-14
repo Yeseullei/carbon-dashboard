@@ -1823,7 +1823,8 @@ V.sector = function () {
   const lab = d => mode === 'sum' ? (['발전(전기업)', '산업'].includes(d) ? d : '기타 업종') : (d === '기타' ? '공공·기타' : d);
   const order = mode === 'sum' ? ['발전(전기업)', '산업', '기타 업종'] : ['발전(전기업)', '산업', '전환 기타', '건물', '수송', '폐기물', '공공·기타'];
   const NA = (SX.na || {})[ct] || {}, hasNA = months.some(m => NA[m]), SEC3 = ['시장조성자', '기타 시장참여자', '증권사 (구분 없음)'];
-  const groups = [...order, ...(hasNA ? SEC3 : ['증권사 (구분 없음)'])], colOf = g => g === '기타 시장참여자' ? css('--ghost') : S(SEC_COL[g]);
+  const allNA = hasNA && months.every(m => NA[m]), SECG = allNA ? ['시장조성자', '기타 시장참여자'] : hasNA ? SEC3 : ['증권사 (구분 없음)'];   // 모든 달에 구분이 있으면(KAU26) '구분 없음'은 아예 빼고, 구분 없는 달이 섞인 종목(KAU25 등)에서만 남긴다
+  const groups = [...order, ...SECG], colOf = g => g === '기타 시장참여자' ? css('--ghost') : S(SEC_COL[g]);
   const A = {}; months.forEach(m => { A[m] = {}; order.forEach(g => A[m][g] = {b: 0, s: 0}); });
   const rows = SX.rows.filter(r => r[0] === ct && r[2] !== '증권사'), brk = SX.rows.filter(r => r[0] === ct && r[2] === '증권사');
   rows.forEach(r => { const g = lab(r[2]); if (A[r[1]] && A[r[1]][g]) A[r[1]][g][r[4] === '매수' ? 'b' : 's'] += r[5]; });
@@ -1849,7 +1850,7 @@ V.sector = function () {
     tile('할당기업 순매수 1위 부문', buyer[1] > 500 ? buyer[0] : '없음', buyer[1] > 500 ? `+${man1(buyer[1])}만톤` : '순매수 우위인 부문이 없습니다') +
     tile('할당기업 순매도 1위 부문', seller[1] < -500 ? seller[0] : '없음', seller[1] < -500 ? `${man1(seller[1])}만톤` : '순매도 우위인 부문이 없습니다');
   $('#sec-lede').innerHTML = `${ct} 거래를 할당기업 부문별 매수·매도로 나눈 화면입니다(${months[0]} ~ ${last(months)}). 할당기업이 아닌 참여자는 증권사 등으로 묶고, ${hasNA ? `<b>${naM[0]} 이후는 시장조성자와 기타 시장참여자로 나눠 파일의 값을 그대로</b> 쓰며 그 이전은` : ''}<b>거래량 − 할당기업 합계</b>로 계산했습니다. 할당기업은 전체적으로 <b>${allocNet >= 0 ? '순매수' : '순매도'} ${f1(Math.abs(allocNet) / 1e4)}만톤</b>이고 할당기업 외 참여자가 그 반대편입니다. 부문별로는 ${[buyer[1] > 500 ? `<b>${buyer[0]}</b>이 +${man1(buyer[1])}만톤 순매수` : '순매수 우위 부문은 없고', seller[1] < -500 ? `<b>${seller[0]}</b>이 ${man1(seller[1])}만톤 순매도` : '순매도 우위 부문은 없습니다'].join(', ')}${seller[1] < -500 ? '입니다.' : '.'}`;
-  $('#sec-note').innerHTML = `구분 없는 달의 증권사는 파일에 직접 들어 있는 값이 아니라 거래소 거래량에서 할당기업 합계를 뺀 값입니다.` + (hasNA ? ` ${naM.join(', ')}은 부문별 거래현황 파일(KRX 월간 통계)의 시장조성자, 기타 시장참여자 값을 그대로 썼고, 이 값의 합은 거래량 − 할당기업 합계와 ${naMax == null ? '비교할 거래량이 없습니다' : naMax < .001 ? '정확히 일치합니다' : `최대 ${(naMax * 100).toFixed(1)}% 차이가 납니다(시세 DB에 그 달 거래량이 끝까지 들어 있지 않으면 차이가 큽니다)`}.` : '') + (chkMax != null ? ` 파일에 증권사 행이 있는 ${chk.length}개월은 이 계산과 ${chkMax < .001 ? '정확히 일치합니다' : `최대 ${(chkMax * 100).toFixed(1)}% 차이가 납니다`}.` : (hasNA ? '' : ' 이 종목은 파일에 증권사 행이 없어 비교할 값이 없습니다.')) + (neg.length ? ` <b>주의</b> ${neg.join(', ')}은 할당기업 합계가 거래량보다 커서 증권사 값이 음수가 됩니다(차트에서는 0으로 표시). 거래량 데이터를 확인하세요.` : '');
+  $('#sec-note').innerHTML = (allNA ? '' : `구분 없는 달의 증권사는 파일에 직접 들어 있는 값이 아니라 거래소 거래량에서 할당기업 합계를 뺀 값입니다.`) + (hasNA ? ` ${naM.join(', ')}은 부문별 거래현황 파일(KRX 월간 통계)의 시장조성자, 기타 시장참여자 값을 그대로 썼고, 이 값의 합은 거래량 − 할당기업 합계와 ${naMax == null ? '비교할 거래량이 없습니다' : naMax < .001 ? '정확히 일치합니다' : `최대 ${(naMax * 100).toFixed(1)}% 차이가 납니다(시세 DB에 그 달 거래량이 끝까지 들어 있지 않으면 차이가 큽니다)`}.` : '') + (chkMax != null ? ` 파일에 증권사 행이 있는 ${chk.length}개월은 이 계산과 ${chkMax < .001 ? '정확히 일치합니다' : `최대 ${(chkMax * 100).toFixed(1)}% 차이가 납니다`}.` : (hasNA ? '' : ' 이 종목은 파일에 증권사 행이 없어 비교할 값이 없습니다.')) + (neg.length ? ` <b>주의</b> ${neg.join(', ')}은 할당기업 합계가 거래량보다 커서 증권사 값이 음수가 됩니다(차트에서는 0으로 표시). 거래량 데이터를 확인하세요.` : '');
   $('#sec-h1').textContent = `${ct} 월별 부문별 매수·매도`;
   const tip = ps => { const m = ps[0].axisValue, by = {}; ps.forEach(p => { (by[p.seriesName] = by[p.seriesName] || {})[p.seriesId.endsWith('|b') ? 'b' : 's'] = Math.abs(p.value); });
     return `<b>${m}</b>` + (vm(m) ? ` · 거래량 ${man1(vm(m))}` : '') + '<br>' + groups.filter(g => by[g]).map(g => `${ps.find(p => p.seriesName === g).marker}${g}  매수 <b>${f1(by[g].b || 0)}</b> / 매도 <b>${f1(by[g].s || 0)}</b>`).join('<br>'); };
@@ -1860,8 +1861,8 @@ V.sector = function () {
     series: groups.map(g => stackBar(g, months.map(m => e4(netv(g, m))), colOf(g), 'n', {barMaxWidth: 54}))});
   const cum = g => { let a = 0; return months.map(m => (a += netv(g, m), e4(a))); };
   draw('c-sec3', {xAxis: cat(months), yAxis: val({}), series: groups.map(g => ln(g, cum(g), colOf(g), {lineStyle: {width: 2, color: colOf(g)}}))});
-  table('t-sec', ['월', '거래량', '할당기업 매수', '할당기업 매도', '할당기업 외 비중(매수/매도)', ...order, ...(hasNA ? SEC3 : ['증권사 (구분 없음)'])], months.map(m => [m, vm(m) ? f1(vm(m) / 1e4) : '–', f1(tb(m) / 1e4), f1(ts(m) / 1e4),
-    vm(m) ? `${(sec(m).b / vm(m) * 100).toFixed(0)}% / ${(sec(m).s / vm(m) * 100).toFixed(0)}%` : '–', ...order.map(g => sg(A[m][g].b - A[m][g].s)), ...(hasNA ? SEC3 : ['증권사 (구분 없음)']).map(g => (NA[m] || !hasNA) || g !== '증권사 (구분 없음)' ? sg(netv(g, m)) : sg(netv(g, m)))]));
+  table('t-sec', ['월', '거래량', '할당기업 매수', '할당기업 매도', '할당기업 외 비중(매수/매도)', ...order, ...SECG], months.map(m => [m, vm(m) ? f1(vm(m) / 1e4) : '–', f1(tb(m) / 1e4), f1(ts(m) / 1e4),
+    vm(m) ? `${(sec(m).b / vm(m) * 100).toFixed(0)}% / ${(sec(m).s / vm(m) * 100).toFixed(0)}%` : '–', ...order.map(g => sg(A[m][g].b - A[m][g].s)), ...SECG.map(g => (NA[m] || !hasNA) || g !== '증권사 (구분 없음)' ? sg(netv(g, m)) : sg(netv(g, m)))]));
   // 업종별 월별 (순매수 / 매수 / 매도)
   const tv = secTv(), ind = {};
   rows.forEach(r => { const o = ind[r[3]] = ind[r[3]] || {n: r[3], d: r[2] === '기타' ? '공공·기타' : r[2], m: {}}; const c = o.m[r[1]] = o.m[r[1]] || {b: 0, s: 0}; c[r[4] === '매수' ? 'b' : 's'] += r[5]; });
@@ -1871,7 +1872,7 @@ V.sector = function () {
   const secRow = months.map(m => tv === 'net' ? sec(m).b - sec(m).s : sec(m)[tv]), alRow = months.map(m => tv === 'net' ? tb(m) - ts(m) : tv === 'b' ? tb(m) : ts(m));
   $('#sec-sub2').textContent = `${ct}, KAU(톤). 업종 행은 ${tv === 'net' ? '순매수(+ 산 쪽, − 판 쪽)' : tv === 'b' ? '매수량' : '매도량'}, 합계의 절대값이 큰 순서`;
   table('t-secb', ['업종', '부문', '합계', ...months], [
-    ...(hasNA ? SEC3 : ['증권사 (구분 없음)']).map(g => { const rw = months.map(m => { const o = secOf(g, m); return tv === 'net' ? o.b - o.s : o[tv]; }); return `<tr class="sum"><td>${g} 합</td><td class="l"></td><td>${fmt(sum(rw))}</td>${rw.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`; }),
+    ...SECG.map(g => { const rw = months.map(m => { const o = secOf(g, m); return tv === 'net' ? o.b - o.s : o[tv]; }); return `<tr class="sum"><td>${g} 합</td><td class="l"></td><td>${fmt(sum(rw))}</td>${rw.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`; }),
     `<tr class="sum"><td>할당기업 합</td><td class="l"></td><td>${fmt(sum(alRow))}</td>${alRow.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`,
     ...keep.map(o => `<tr><td>${o.n}</td><td class="l">${o.d}</td><td><b>${fmt(o.tot)}</b></td>${o.row.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`)]);
   document.querySelectorAll('#t-secb th:nth-child(2)').forEach(e => e.classList.add('l'));
