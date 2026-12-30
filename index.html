@@ -308,7 +308,7 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
   <div id="fl-box" hidden>
     <div class="panel"><h2>수급 주체: 누가 사고 파는가</h2><p class="sub" id="fl-sub"></p>
       <p class="lede" id="fl-head" style="font-weight:600;color:var(--head);font-size:16px"></p>
-      <div class="ctl"><div class="seg" id="fl-per"><button data-v="KAU25" aria-pressed="true">KAU25</button><button data-v="KAU24">KAU24</button><button data-v="ytd">올해 누적</button></div></div>
+      <div class="ctl"><div class="seg" id="fl-per"><button data-v="KAU26" aria-pressed="true">KAU26</button><button data-v="KAU25">KAU25</button><button data-v="KAU24">KAU24</button><button data-v="ytd">올해 누적</button></div></div>
       <div class="tiles" id="fl-tiles"></div>
       <div class="grid2" style="margin-top:12px">
         <div><div class="chart" id="c-fl1" style="height:360px"></div></div>
@@ -322,7 +322,7 @@ footer{color:var(--ink3);font-size:12px;padding-block:0 32px}
   </div>
   <div id="tp-box" hidden>
     <div class="panel"><div class="phead"><div><h2>할당기업은 어느 업종이 사고 파는가</h2><p class="sub" id="tp-sub"></p></div>
-      <div class="seg" id="tp-ct"><button data-v="KAU25" aria-pressed="true">KAU25</button><button data-v="KAU24">KAU24</button><button data-v="KAU26">KAU26</button></div></div>
+      <div class="seg" id="tp-ct"><button data-v="KAU26" aria-pressed="true">KAU26</button><button data-v="KAU25">KAU25</button><button data-v="KAU24">KAU24</button></div></div>
       <div class="chart" id="c-tp" style="height:420px"></div>
       <div class="tblwrap" style="max-height:none"><table id="t-tp" class="compact"></table></div>
       <p class="note" id="tp-note"></p>
@@ -1878,13 +1878,13 @@ function secFL() {
   if (!W.length) { $('#fl-head').textContent = `${per} 일일동향 자료가 없습니다`; $('#fl-tiles').innerHTML = ''; $('#fl-sub').textContent = ''; return; }
   const st = W[0][0], end = last(W)[0], prevC = isK ? 'KAU' + (+per.slice(3) - 1) : null;
   const PW = isK ? (F[0][0] <= sh(st) ? F.filter(r => r[9] === prevC && r[0] >= sh(st) && r[0] <= sh(end)) : []) : F.filter(r => r[0] >= sh(st) && r[0] <= sh(end));
-  const A = flAgg(W), P = flAgg(PW), vol = o => sum(FLK.map(([k]) => o[k].b)), vA = vol(A), vP = vol(P), net = o => o.b - o.s;
+  const PN = isK ? prevC : '전년', A = flAgg(W), P = flAgg(PW), vol = o => sum(FLK.map(([k]) => o[k].b)), vA = vol(A), vP = vol(P), net = o => o.b - o.s;
   const hasP = PW.length > 0, lab = (a, b) => `${a.slice(2).replace(/-/g, '.')}~${b.slice(2).replace(/-/g, '.')}`;
-  $('#fl-sub').textContent = `${lab(st, end)}${hasP ? ` 와 전년 같은 기간(${lab(sh(st), sh(end))}) 비교` : ''}. KRX 투자자별 일일동향(장내, KAU). 금융기관은 자기매매이고 2026-03-16 이전의 거래중개회원도 같은 줄에 넣었습니다. 만톤`;
+  $('#fl-sub').textContent = `${lab(st, end)}${hasP ? ` 와 ${PN} 같은 기간(${lab(sh(st), sh(end))}) 비교` : ''}. KRX 투자자별 일일동향(장내, KAU). 금융기관은 자기매매이고 2026-03-16 이전의 거래중개회원도 같은 줄에 넣었습니다. 만톤`;
   const ord = FLK.map(([k, n], i) => [n, net(A[k])]).sort((a, b) => a[1] - b[1]), buy = ord[ord.length - 1], sell = ord[0];
   $('#fl-head').textContent = `${lab(st, end)} 순매수는 ${buy[0]} ${sg1(buy[1])}만톤으로 가장 크고, 순매도는 ${sell[0]} ${sg1(sell[1])}만톤으로 가장 큽니다`;
   $('#fl-tiles').innerHTML = FLK.map(([k, n], i) => tile(n + ' 순매수', `${sg1(net(A[k]))}<small>만톤</small>`,
-    `거래 비중 ${vA ? (((A[k].b + A[k].s) / 2 / vA) * 100).toFixed(0) : '–'}%${hasP ? ` · 전년 ${sg1(net(P[k]))}만톤 (${vP ? (((P[k].b + P[k].s) / 2 / vP) * 100).toFixed(0) : '–'}%)` : ''}`)).join('');
+    `거래 비중 ${vA ? (((A[k].b + A[k].s) / 2 / vA) * 100).toFixed(0) : '–'}%${hasP ? ` · ${PN} ${sg1(net(P[k]))}만톤 (${vP ? (((P[k].b + P[k].s) / 2 / vP) * 100).toFixed(0) : '–'}%)` : ''}`)).join('');
   // 차트 1: 누적 순매수
   const cum = FLK.map(() => 0), dates = W.map(r => r[0]);
   const ser = FLK.map(([k, n], i) => { let c = 0; return {name: n, type: 'line', showSymbol: false, lineStyle: {width: 2, color: flCol(i)}, itemStyle: {color: flCol(i)}, data: W.map(r => +((c += r[1 + 2 * i] - r[2 + 2 * i]) / 1e4).toFixed(2))}; });
@@ -1895,9 +1895,9 @@ function secFL() {
   const lb = {show: true, position: 'top', color: css('--ink'), fontSize: 11.5, formatter: q => (q.value > 0 ? '+' : '') + f1(q.value)};
   draw('c-fl2', {title: ttl('주체별 순매수 (매수 − 매도)', hasP ? `${lab(sh(st), sh(end))} vs ${lab(st, end)}, 만톤` : `${lab(st, end)}, 만톤`), legend: {top: 48, left: 8}, grid: {top: 92, bottom: 30, left: 8, right: 12, containLabel: true},
     tooltip: {trigger: 'axis', axisPointer: {type: 'shadow'}, valueFormatter: v => f1(v) + '만톤'}, xAxis: cat(FLK.map(x => x[1])), yAxis: val({}),
-    series: (hasP ? [{name: '전년 같은 기간', type: 'bar', barMaxWidth: 34, data: FLK.map(([k]) => +(net(P[k]) / 1e4).toFixed(1)), itemStyle: {color: css('--ghost'), borderRadius: 4}, label: lb}] : [])
-      .concat([{name: hasP ? '올해' : '순매수', type: 'bar', barMaxWidth: 34, data: FLK.map(([k]) => +(net(A[k]) / 1e4).toFixed(1)), itemStyle: {color: S(1), borderRadius: 4}, label: lb}])});
-  table('t-fl', ['주체', '매수', '매도', '순매수', '거래 비중', ...(hasP ? ['전년 매수', '전년 매도', '전년 순매수', '전년 비중'] : [])],
+    series: (hasP ? [{name: PN + (isK ? ' 같은 기간' : ' 같은 기간'), type: 'bar', barMaxWidth: 34, data: FLK.map(([k]) => +(net(P[k]) / 1e4).toFixed(1)), itemStyle: {color: css('--ghost'), borderRadius: 4}, label: lb}] : [])
+      .concat([{name: hasP ? (isK ? per : '올해') : '순매수', type: 'bar', barMaxWidth: 34, data: FLK.map(([k]) => +(net(A[k]) / 1e4).toFixed(1)), itemStyle: {color: S(1), borderRadius: 4}, label: lb}])});
+  table('t-fl', ['주체', '매수', '매도', '순매수', '거래 비중', ...(hasP ? [PN + ' 매수', PN + ' 매도', PN + ' 순매수', PN + ' 비중'] : [])],
     FLK.map(([k, n]) => [n, f0(A[k].b), f0(A[k].s), sgn(net(A[k])), vA ? (((A[k].b + A[k].s) / 2 / vA) * 100).toFixed(1) + '%' : '–',
       ...(hasP ? [f0(P[k].b), f0(P[k].s), sgn(net(P[k])), vP ? (((P[k].b + P[k].s) / 2 / vP) * 100).toFixed(1) + '%' : '–'] : [])]));
   // KAU별 표: 종목마다 거래된 기간 전체
