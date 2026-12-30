@@ -853,7 +853,7 @@ const kcuAt = (price, cap) => Math.min(cap, KCU_RULE.lo + (KCU_RULE.hi - KCU_RUL
 const KSTAGE = {s1: 0.4, s2: 0.6};
 const EXTRA3 = 26;          // 3기 경매 유찰량 중 4기 예비분으로 이월하는 물량(백만 톤). 총량 85.27백만 톤과 별개이며 방출 시점은 미정
 let EXTRA_MODE = 'same';    // same: 기존 예비분과 같은 방식(1단계 40%, 2단계 60%), s2: 2단계에서만, off: 반영 안 함
-function withRelease(rows0, bands, fits, oldFrac, carry, p0, kcuCap) {
+function withRelease(rows0, bands, fits, oldFrac, carry, p0, kcuCap, pv) {   // pv: 직전 반복에서 얻은 시나리오 가격 경로(KCU가 직전 연도 가격을 보도록)
   const avg = r => sum(fits.map(f => Math.exp(f.a + f.b * r))) / fits.length;
   const solveR = t => { let lo = -1, hi = 1; for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; avg(m) > t ? lo = m : hi = m; } return hi; };
   const n = rows0.length, V0 = (P4.resMsr / 1e6 + GOVHOLD.res * oldFrac) / n, auc = GOVHOLD.auc / n, ex = EXTRA_MODE === 'off' ? 0 : EXTRA3 / n;
@@ -862,7 +862,7 @@ function withRelease(rows0, bands, fits, oldFrac, carry, p0, kcuCap) {
   rows0.forEach((x, i) => {
     if (carry) { b1 += v1; b2 += v2; } else { b1 = v1; b2 = v2; }
     koc += KCU_RULE.kocFlow;
-    const kcu = Math.max(0, Math.min(kcuAt(pPrev, kcuCap), koc, KCU_RULE.capEm * x.em)); koc -= kcu;
+    const kcu = Math.max(0, Math.min(kcuAt(i === 0 ? p0 : pv ? pv[i - 1] : pPrev, kcuCap), koc, KCU_RULE.capEm * x.em)); koc -= kcu;
     const a1 = b1, a2 = b2; let r1 = 0, r2 = 0, surplus = bank + x.pre + x.res + kcu + auc + x.adj - x.em;
     if (bands[i]) {
       if (b1 > 0 && avg(surplus / x.em) > bands[i].s1) { r1 = Math.min(Math.max(solveR(bands[i].s1) * x.em - surplus, 0), b1); b1 -= r1; surplus += r1; }
@@ -909,7 +909,9 @@ V.forecast = function () {
   $('#fc-g-n').textContent = `프리셋: 완화 = 3기 2021→2025 추세 연 ${GRATE.base.toFixed(1)}%, 기준 = 최근 2023→2025 연 ${GRATE.tight.toFixed(1)}%, 타이트 = 감소 없음(데이터센터 등 증가 요인). 참고로 4기 사전할당은 연 ${GRATE.loose.toFixed(1)}%씩 줄어듭니다. 2027년부터 적용`;
   const key = fcFit(), fit = D.fit[key], alt = D.fit[key === 'p23' ? 'all' : 'p23'];
   $('#fc-fit-n').textContent = `ln(가격) = ${fit.a.toFixed(2)} ${fit.b.toFixed(2)} × 여유율 · R² ${fit.r2} · 표본 ${fit.n}개`;
-  const p0 = last(PX.p), kcuCap = p.kcu, rows0 = project({...p, kcu: kcuAt(p0, kcuCap)}), bands = kband(rows0, kp, rate), rows = withRelease(rows0, bands, [fit, alt], +$('#fc-pool').value / 100, $('#fc-carry').checked, p0, kcuCap), A = pricePath(rows, fit, p0, bands), B = pricePath(rows, alt, p0, bands);
+  const p0 = last(PX.p), kcuCap = p.kcu, rows0 = project({...p, kcu: kcuAt(p0, kcuCap)}), bands = kband(rows0, kp, rate), rowsX = pv => withRelease(rows0, bands, [fit, alt], +$('#fc-pool').value / 100, $('#fc-carry').checked, p0, kcuCap, pv);
+  let pv = null, rows, A, B;   // KCU는 직전 연도 가격을 보므로 가격 경로와 수렴할 때까지 반복
+  for (let it = 0; it < 6; it++) { rows = rowsX(pv); A = pricePath(rows, fit, p0, bands); B = pricePath(rows, alt, p0, bands); pv = A.px.map((v, i) => (v + B.px[i]) / 2); }
   const pMax = Math.max(...PX.p), dMax = PX.d[PX.p.indexOf(pMax)];
   const C = {px: A.px.map((v, i) => (v + B.px[i]) / 2), hit: A.hit.map((v, i) => v || B.hit[i]), s1: A.s1.map((v, i) => v || B.s1[i]), raw: A.raw.map((v, i) => (v + B.raw[i]) / 2)};
   const lo = rows.map((_, i) => Math.min(A.px[i], B.px[i])), hi = rows.map((_, i) => Math.max(A.px[i], B.px[i]));
